@@ -215,6 +215,10 @@
     for (const el of [...shifted.keys()]) clearShift(el);
   }
 
+  function clearDialogs() {
+    for (const el of [...narrowed.keys()]) restoreNarrowed(el);
+  }
+
   /** Ligger elementet inne i en karusell eller annen sidelengs-rulleliste? */
   function insideScroller(el) {
     const W = document.documentElement.clientWidth || window.innerWidth;
@@ -268,11 +272,13 @@
     if (zs.length === 0) {
       candidates = [];
       clearAll();
+      fitDialogs();
       return;
     }
     const zone = zs[0];
     const W = document.documentElement.clientWidth || window.innerWidth;
 
+    if (full) fitDialogs();
     if (full || candidates.length === 0) candidates = collectCandidates(W, zone.bottom);
     candidates = candidates.filter((el) => el.isConnected);
 
@@ -486,6 +492,154 @@
     vwTimer = setTimeout(rewriteVw, delay);
   }
 
+  // ---------- trykk under kolonnen ----------
+  //
+  // Safari sender ikke trykk i det utvidede området videre til riktig element
+  // (treff-testen ser bare den smale delen). Vi fanger opp korte trykk der,
+  // finner selv elementet under fingeren og trykker på det.
+
+  const tapStats = { seen: 0, forwarded: 0, last: '-' };
+  let tapStart = null;
+
+  function columnLeft() {
+    const W = document.documentElement.clientWidth || window.innerWidth;
+    return targetWidth ? W - (targetWidth - baseWidth) : Infinity;
+  }
+
+  function visibleForHit(el) {
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.pointerEvents !== 'none' && cs.display !== 'none' && parseFloat(cs.opacity) > 0.01;
+  }
+
+  /** Vår egen treff-test: øverste synlige element som dekker punktet. */
+  function hitTest(x, y) {
+    const all = document.body.getElementsByTagName('*');
+    let best = null;
+    let bestPinned = false;
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      const r = el.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom || r.width === 0) continue;
+      if (!visibleForHit(el)) continue;
+      const pinned = isPinned(el);
+      // Faste lag (menyer, bannere) ligger over vanlig innhold.
+      if (bestPinned && !pinned) continue;
+      best = el;
+      bestPinned = pinned;
+    }
+    return best;
+  }
+
+  function clickTarget(el) {
+    const inter = el.closest(INTERACTIVE);
+    if (inter) return inter;
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      if (getComputedStyle(n).cursor === 'pointer') return n;
+    }
+    return el;
+  }
+
+  function onTouchStart(e) {
+    if (!enabled || !targetWidth || e.touches.length !== 1) { tapStart = null; return; }
+    const t = e.touches[0];
+    tapStart = { x: t.clientX, y: t.clientY, time: Date.now() };
+  }
+
+  function onTouchEnd(e) {
+    const start = tapStart;
+    tapStart = null;
+    if (!start || !enabled || !targetWidth) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    if (Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10 || Date.now() - start.time > 600) return;
+    if (t.clientX < columnLeft()) return;
+    tapStats.seen++;
+    const hit = hitTest(t.clientX, t.clientY);
+    if (!hit) { tapStats.last = `${Math.round(t.clientX)},${Math.round(t.clientY)}: ingenting`; return; }
+    // Safari fant noe selv? Da lar vi det være.
+    const native = e.target && e.target.nodeType === 1 ? e.target : null;
+    if (native && native !== document.documentElement && native !== document.body && (native.contains(hit) || hit.contains(native))) {
+      tapStats.last = `${Math.round(t.clientX)},${Math.round(t.clientY)}: Safari traff selv`;
+      return;
+    }
+    const target = clickTarget(hit);
+    tapStats.forwarded++;
+    tapStats.last = `${Math.round(t.clientX)},${Math.round(t.clientY)}: ${target.tagName.toLowerCase()}`;
+    e.preventDefault();
+    if (target.matches('input,textarea,select,[contenteditable="true"]')) target.focus();
+    target.click();
+  }
+
+  function startTapForwarding() {
+    document.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
+    document.addEventListener('touchend', onTouchEnd, { capture: true, passive: false });
+  }
+
+  function stopTapForwarding() {
+    document.removeEventListener('touchstart', onTouchStart, { capture: true });
+    document.removeEventListener('touchend', onTouchEnd, { capture: true });
+  }
+
+  // ---------- dialoger og cookie-vinduer ----------
+  //
+  // Faste vinduer (cookie-samtykke, påloggingsbokser, bannere nederst) som
+  // strekker seg inn under kolonnen kan ikke trykkes der. De gjøres smalere,
+  // så hele vinduet ligger i den trykkbare delen. Topplinjer røres ikke.
+
+  /** element -> opprinnelig inline max-width (+ prioritet) */
+  const narrowed = new Map();
+
+  function restoreNarrowed(el) {
+    const o = narrowed.get(el);
+    if (!o) return;
+    if (o.value) el.style.setProperty('max-width', o.value, o.priority);
+    else el.style.removeProperty('max-width');
+    if (o.boxSizing !== undefined) {
+      if (o.boxSizing) el.style.setProperty('box-sizing', o.boxSizing);
+      else el.style.removeProperty('box-sizing');
+    }
+    narrowed.delete(el);
+  }
+
+  function fitDialogs() {
+    const left = columnLeft();
+    const W = document.documentElement.clientWidth || window.innerWidth;
+    const keep = new Set();
+    if (enabled && targetWidth && document.body) {
+      const all = document.body.getElementsByTagName('*');
+      for (let i = 0; i < all.length; i++) {
+        const el = all[i];
+        if (getComputedStyle(el).position !== 'fixed') continue;
+        if (el.parentElement && el.parentElement.closest && (() => {
+          for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) if (narrowed.has(n) || keep.has(n)) return true;
+          return false;
+        })()) continue;
+        const o = narrowed.get(el);
+        // Mål uten vår egen innsnevring.
+        if (o) el.style.setProperty('max-width', o.value || 'none', o.priority);
+        const r = el.getBoundingClientRect();
+        const isTopBar = r.top <= 1 && r.height < 160;
+        const clickableInside = el.tagName === 'IFRAME' || el.querySelector(INTERACTIVE);
+        if (r.width === 0 || r.right <= left + 1 || isTopBar || !clickableInside) {
+          if (o) restoreNarrowed(el);
+          continue;
+        }
+        const centered = Math.abs((r.left + r.right) / 2 - W / 2) < 4 && r.left > 1;
+        const max = centered ? 2 * (left - W / 2) : left - Math.max(r.left, 0);
+        if (max < 120) { if (o) restoreNarrowed(el); continue; }
+        if (!o) narrowed.set(el, { value: el.style.getPropertyValue('max-width'), priority: el.style.getPropertyPriority('max-width') });
+        el.style.setProperty('max-width', `${Math.floor(max)}px`, 'important');
+        if (getComputedStyle(el).boxSizing !== 'border-box') {
+          const rec = narrowed.get(el);
+          if (rec.boxSizing === undefined) rec.boxSizing = el.style.getPropertyValue('box-sizing');
+          el.style.setProperty('box-sizing', 'border-box', 'important');
+        }
+        keep.add(el);
+      }
+    }
+    for (const el of [...narrowed.keys()]) if (!keep.has(el)) restoreNarrowed(el);
+  }
+
   // ---------- sidelengs scrolling ----------
   //
   // Siden er nå bredere enn området Safari regner som synlig, så Safari lar
@@ -528,6 +682,7 @@
     enabled = true;
     startMetaWatch();
     startLayoutWatch();
+    startTapForwarding();
     if (document.head || document.documentElement) lockHorizontal();
     document.addEventListener('DOMContentLoaded', lockHorizontal, { once: true });
   }
@@ -536,7 +691,9 @@
     if (!enabled) return;
     enabled = false;
     stopLayoutWatch();
+    stopTapForwarding();
     stopMetaWatch();
+    clearDialogs();
     unlockHorizontal();
     if (vwTimer) clearTimeout(vwTimer);
     removeVw();
@@ -579,6 +736,8 @@
         insets: `${ins.top}/${ins.right}/${ins.bottom}/${ins.left}`,
         meta: m ? m.getAttribute('content') : '-',
         original: m ? m.dataset.kantlosOriginal || '-' : '-',
+        taps: `${tapStats.seen} sett, ${tapStats.forwarded} sendt videre`,
+        lastTap: tapStats.last,
       },
     });
   });
