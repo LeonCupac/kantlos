@@ -106,6 +106,7 @@
       }
       for (const n of r.addedNodes) {
         if (n.nodeType !== 1) continue;
+        if ((n.tagName === 'STYLE' || n.tagName === 'LINK') && !(n.id || '').startsWith('kantlos-')) scheduleVw(300);
         if (n.matches('meta[name="viewport" i]')) patchMeta(n);
         else if (n.querySelectorAll) n.querySelectorAll('meta[name="viewport" i]').forEach(patchMeta);
       }
@@ -186,11 +187,11 @@
     return false;
   }
 
-  /** Rektangelet slik det ville vært uten vår forskyvning. */
+  /** Rektangelet slik det ville vært uten vår forskyvning (også fra foreldre). */
   function originalRect(el) {
     const r = el.getBoundingClientRect();
-    const s = shifted.get(el);
-    const dx = s ? s.offset : 0;
+    let dx = 0;
+    for (const [node, s] of shifted) if (node === el || node.contains(el)) dx += s.offset;
     return { left: r.left - dx, right: r.right - dx, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
   }
 
@@ -360,6 +361,7 @@
 
   function onResize() {
     remeasure();
+    scheduleVw();
     scheduleScan();
   }
 
@@ -368,8 +370,12 @@
     window.addEventListener('orientationchange', onResize, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true });
     if (window.visualViewport) window.visualViewport.addEventListener('scroll', snapBack, { passive: true });
-    window.addEventListener('load', () => scheduleScan(0));
-    document.addEventListener('DOMContentLoaded', () => scheduleScan(0), { once: true });
+    window.addEventListener('load', () => { scheduleVw(0); scheduleScan(0); });
+    document.addEventListener('DOMContentLoaded', () => { scheduleVw(0); scheduleScan(0); }, { once: true });
+    document.addEventListener('load', (e) => {
+      const t = e.target;
+      if (t && (t.tagName === 'LINK' || t.tagName === 'STYLE')) scheduleVw(100);
+    }, true);
     if (!domObserver) {
       domObserver = new MutationObserver(() => scheduleScan(300));
       const attach = () => {
@@ -391,6 +397,93 @@
     if (scanTimer) clearTimeout(scanTimer);
     scanTimer = null;
     clearAll();
+  }
+
+  // ---------- vw-enheter ----------
+  //
+  // Safari regner fortsatt «100vw» som den smale bredden, mens siden nå er
+  // bredere. Sider som bruker vw (f.eks. «margin: 0 calc(50% - 50vw)» for å
+  // gå kant til kant) blir da skjeve. Vi skriver om vw-reglene til piksler
+  // basert på den faktiske bredden.
+
+  let vwStyle = null;
+  let vwTimer = null;
+  const VW_RE = /(-?\d*\.?\d+)vw\b/g;
+
+  function measureVw() {
+    const root = document.body || document.documentElement;
+    if (!root) return 0;
+    const p = document.createElement('div');
+    p.style.cssText = 'position:absolute;top:0;left:0;width:100vw;height:0;visibility:hidden;pointer-events:none;';
+    root.appendChild(p);
+    const w = p.getBoundingClientRect().width;
+    p.remove();
+    return w;
+  }
+
+  function wrapConditions(rule, text) {
+    for (let r = rule.parentRule; r; r = r.parentRule) {
+      if (typeof CSSMediaRule !== 'undefined' && r instanceof CSSMediaRule) text = `@media ${r.conditionText || r.media.mediaText}{${text}}`;
+      else if (typeof CSSSupportsRule !== 'undefined' && r instanceof CSSSupportsRule) text = `@supports ${r.conditionText}{${text}}`;
+      else return null; // @layer, @container o.l.: hopp over heller enn å gjette
+    }
+    return text;
+  }
+
+  function rewriteVw() {
+    vwTimer = null;
+    if (!enabled || !targetWidth) return removeVw();
+    const layoutW = document.documentElement.clientWidth;
+    const vwW = measureVw();
+    if (!vwW || Math.abs(vwW - layoutW) < 1) return removeVw();
+    const unit = layoutW / 100;
+    const out = [];
+    const walk = (rules) => {
+      for (const rule of rules) {
+        if (rule.selectorText !== undefined && rule.style) {
+          if (!rule.cssText.includes('vw')) continue;
+          const decls = [];
+          for (let i = 0; i < rule.style.length; i++) {
+            const prop = rule.style[i];
+            const val = rule.style.getPropertyValue(prop);
+            if (!val.includes('vw')) continue;
+            const nv = val.replace(VW_RE, (_, n) => `${(parseFloat(n) * unit).toFixed(3)}px`);
+            const imp = rule.style.getPropertyPriority(prop) ? ' !important' : '';
+            decls.push(`${prop}:${nv}${imp}`);
+          }
+          if (decls.length) {
+            const text = wrapConditions(rule, `${rule.selectorText}{${decls.join(';')}}`);
+            if (text) out.push(text);
+          }
+        } else if (rule.cssRules) {
+          walk(rule.cssRules);
+        }
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      if (sheet.ownerNode && sheet.ownerNode.id && sheet.ownerNode.id.startsWith('kantlos-')) continue;
+      let rules;
+      try { rules = sheet.cssRules; } catch (_) { continue; } // annet domene: kan ikke leses
+      if (rules) walk(rules);
+    }
+    if (!vwStyle) {
+      vwStyle = document.createElement('style');
+      vwStyle.id = 'kantlos-vw';
+    }
+    vwStyle.textContent = out.join('\n');
+    // Sist i dokumentet, så den vinner over sidens egne regler.
+    const parent = document.head || document.documentElement;
+    if (vwStyle.parentNode !== parent || vwStyle.nextSibling) parent.appendChild(vwStyle);
+  }
+
+  function removeVw() {
+    if (vwStyle) vwStyle.remove();
+  }
+
+  function scheduleVw(delay = 200) {
+    if (!enabled) return;
+    if (vwTimer) clearTimeout(vwTimer);
+    vwTimer = setTimeout(rewriteVw, delay);
   }
 
   // ---------- sidelengs scrolling ----------
@@ -445,6 +538,8 @@
     stopLayoutWatch();
     stopMetaWatch();
     unlockHorizontal();
+    if (vwTimer) clearTimeout(vwTimer);
+    removeVw();
   }
 
   function applySettings(disabledHosts) {
