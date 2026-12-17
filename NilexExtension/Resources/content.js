@@ -183,9 +183,14 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
       if (!$ || !tr) return;
       const grid = $(tr).closest('.k-grid').data('kendoGrid');
       if (!grid) return;
+      // grid.select() utløser normalt «change» selv (som åpner saken). Bare hvis den ikke
+      // gjorde det, utløser vi den, ellers åpnes saken to ganger.
+      let fired = false;
+      const mark = () => { fired = true; };
+      grid.one('change', mark);
       grid.clearSelection();
       grid.select(tr);
-      grid.trigger('change');
+      if (!fired) { grid.unbind('change', mark); grid.trigger('change'); }
     });
   })();`;
 
@@ -212,11 +217,20 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
     return se && se.scrollHeight > se.clientHeight + 1 ? se : null;
   }
 
+  let lastTouch = 0;
+  const touchRecently = () => Date.now() - lastTouch < 1000;
+
   function guardGridTouch() {
+    window.addEventListener('touchstart', () => { lastTouch = Date.now(); }, { capture: true, passive: true });
+    window.addEventListener('touchend', () => { lastTouch = Date.now(); }, { capture: true, passive: true });
     let st = null; // { row, scroller, x0, y0, lastY, lastT, v, mode, t0 }
     let glide = 0;
 
-    const cardRow = (t) => (t && t.closest ? t.closest('table.kn-cards > tbody > tr') : null);
+    // Rader i Nilex-lister (kort sammenbrettet, vanlig tabell utbrettet). Avkrysningsbokser får være.
+    const cardRow = (t) => {
+      if (!t || !t.closest || t.closest('input, a[href], button, .nsp-grid-selection-checkbox')) return null;
+      return t.closest('.k-grid table.k-selectable > tbody > tr:not(.k-grouping-row):not(.k-detail-row)');
+    };
     const editable = (t) => t && t.closest && t.closest('input, textarea, select, [contenteditable="true"], .k-editor');
 
     window.addEventListener('touchstart', (e) => {
@@ -224,7 +238,7 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
       st = null;
       if (!enabled || e.touches.length !== 1 || editable(e.target)) return;
       const p = e.touches[0];
-      const row = narrowOn() ? cardRow(e.target) : null;
+      const row = cardRow(e.target);
       st = { row, scroller: findScroller(e.target), x0: p.clientX, y0: p.clientY, lastY: p.clientY, lastT: Date.now(), t0: Date.now(), v: 0, mode: null };
       if (row) e.stopPropagation();
     }, { capture: true, passive: true });
@@ -290,7 +304,7 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
     // Mus/peker-hendelser fra trykk i kortene (forhåndsvisning, markering) stoppes også.
     for (const type of ['mouseover', 'mouseout', 'mousedown', 'mouseup', 'click', 'pointerdown', 'pointerup', 'pointermove', 'pointerover']) {
       window.addEventListener(type, (e) => {
-        if (narrowOn() && cardRow(e.target)) e.stopPropagation();
+        if (enabled && e.isTrusted && touchRecently() && cardRow(e.target)) e.stopPropagation();
       }, { capture: true });
     }
   }
@@ -311,6 +325,14 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
       wait.observe(document, { childList: true });
     }
     window.addEventListener('resize', schedule);
+    // Ved bretting (smal <-> bred) får Nilex/Kendo regne ut panelene på nytt.
+    let wasNarrow = window.innerWidth < 700;
+    window.addEventListener('resize', () => {
+      const n = window.innerWidth < 700;
+      if (n === wasNarrow) return;
+      wasNarrow = n;
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 350);
+    });
     api.storage.local.get('nilexOff').then((r) => setEnabled(!(r && r.nilexOff)), () => {});
     api.storage.onChanged.addListener((ch, area) => {
       if (area === 'local' && ch.nilexOff) setEnabled(!ch.nilexOff.newValue);
