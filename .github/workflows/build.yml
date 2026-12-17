@@ -63,7 +63,8 @@ jobs:
           python3 - <<'PY'
           import json, os, datetime
           repo = os.environ["GITHUB_REPOSITORY"]
-          base = f"https://github.com/{repo}/releases/download/siste"
+          ver = "1.0." + os.environ["GITHUB_RUN_NUMBER"]
+          base = f"https://github.com/{repo}/releases/download/v{ver}"
           raw = f"https://raw.githubusercontent.com/{repo}/main"
           ver = "1.0." + os.environ["GITHUB_RUN_NUMBER"]
           size = os.path.getsize("Kantlos.ipa")
@@ -112,11 +113,14 @@ jobs:
           name: Kantlos-ipa
           path: Kantlos.ipa
 
-      - name: Publiser som siste versjon
+      - name: Publiser utgivelse
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VER="1.0.${GITHUB_RUN_NUMBER}"
+          gh release create "v$VER" Kantlos.ipa source.json \
+            --title "Kantløs v$VER" \
+            --notes "$(git log -1 --pretty=%s)" \
+            --latest
+          # Rydd bort den gamle «siste»-utgivelsen hvis den finnes.
           gh release delete siste --yes --cleanup-tag || true
-          gh release create siste Kantlos.ipa source.json \
-            --title "Kantløs (siste bygg)" \
-            --notes "Bygget fra ${GITHUB_SHA::7}. Last ned Kantlos.ipa, signer i FlareStore og installer."

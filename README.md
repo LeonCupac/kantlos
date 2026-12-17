@@ -3,10 +3,10 @@
 Safari-utvidelse for iPhone som lar nettsider bruke hele bredden på den utbrettede skjermen, også under knappekolonnen til Safari. Knapper øverst i hjørnet flyttes vekk fra kamera og statuslinje, så de fortsatt kan trykkes på. Kan slås av på enkeltsider.
 
 ## Bygg
-GitHub Actions bygger en usignert `Kantlos.ipa` ved hver push til `main` og legger den ut under Releases som «siste».
+GitHub Actions bygger en usignert `Kantlos.ipa` ved hver push til `main` og legger den ut som en egen utgivelse (v1.0.N) under Releases.
 
 ## Installer
-1. Last ned `Kantlos.ipa` fra Releases.
+1. Legg til kilden `https://github.com/LeonCupac/kantlos/releases/latest/download/source.json` i FlareStore, eller last ned `Kantlos.ipa` fra Releases.
 2. Signer og installer med FlareStore (sørg for at utvidelsen/PlugIns signeres med).
 3. Innstillinger > Apper > Safari > Utvidelser > Kantløs: slå på, og tillat på alle nettsteder.
 
