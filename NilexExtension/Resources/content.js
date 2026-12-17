@@ -29,6 +29,9 @@ ${T} .form-inner { flex: 1 1 260px !important; min-width: 0 !important; }
 ${T} .ticket-header-container, ${T} .ticket-header-container .actions { flex-wrap: wrap !important; }
 /* Felt med søkeknapp: plass til knappen på samme linje */
 ${T} .left-div-create-entity-control-div .deletesearch { width: calc(100% - 44px) !important; }
+/* Bunnlinjen (hurtigsteg og status) går 50px for langt til høyre: hold den innenfor skjermen */
+${T} .new-tab-item-bottompanel { left: 50px !important; right: 0 !important; width: auto !important; box-sizing: border-box !important; padding-right: 8px !important; }
+${T} .new-tab-item-bottompanel footer, ${T} .new-tab-item-bottompanel .pane.left { width: auto !important; max-width: 100% !important; }
 /* Sakslister: Emne brytes over flere linjer i stedet for å kuttes */
 ${Array.from({ length: 60 }, (_, i) => `table.kn-emne-${i + 1} > tbody > tr > td:nth-child(${i + 1})`).join(',\n')} {
   white-space: normal !important; text-overflow: clip !important; overflow: visible !important; word-break: break-word;
