@@ -13,10 +13,11 @@
     Array.from({ length: 60 }, (_, i) => `table.kn-${role}-${i + 1} > tbody > tr > td:nth-child(${i + 1})`).join(',\n') + ` { ${body} }`;
 
   const CSS = `
-@media (min-width: 700px) {
 /* Saksvisning: skjul Artikler-panelet til høyre og den andre delelinjen */
 ${T} > .new-tab-item-rightpanel,
 ${T} > .k-splitbar ~ .k-splitbar { display: none !important; }
+
+@media (min-width: 700px) {
 /* Venstre felt-panel fast bredde, midten tar resten */
 ${T} > .new-tab-item-leftpanel { width: 280px !important; }
 ${T} > .k-splitbar { left: 280px !important; }
@@ -45,6 +46,8 @@ ${T} .middel-tab-container .toppantab span { overflow: visible !important; text-
 ${roleCss('emne', 'white-space: normal !important; text-overflow: clip !important; overflow: visible !important; word-break: break-word;')}
 
 @media (max-width: 699px) {
+/* Sammenbrettet: fanelinjen øverst skal ikke gjøre siden bredere enn skjermen */
+html body #divmenu { width: auto !important; right: 0 !important; overflow: hidden !important; }
 /* Sammenbrettet: dashbordet under topplinjen og i full bredde, uten statusdiagram */
 html body #dashboardContainer { top: var(--kn-top, 71px) !important; left: 0 !important; right: 0 !important; width: auto !important; }
 html body #dashboardContainer .right-region-wrapper { left: 0 !important; right: 0 !important; width: auto !important; padding: 0 6px !important; box-sizing: border-box !important; }
