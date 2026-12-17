@@ -197,7 +197,7 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
     (document.head || document.documentElement).append(el);
   }
 
-  // Sammenbrettet stopper Nilex (Kendo-splitterne) fingerbevegelser på iPhone, så siden ikke
+  // Nilex (Kendo-splitterne) stopper fingerbevegelser på iPhone, så siden ikke
   // scroller. Vi scroller selv: finn nærmeste rullbare boks og flytt den med fingeren,
   // med litt fart etter at fingeren slippes. Trykk på sakskort åpner saken via Kendo.
   const narrowOn = () => enabled && window.innerWidth < 700;
@@ -222,9 +222,9 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
     window.addEventListener('touchstart', (e) => {
       cancelAnimationFrame(glide);
       st = null;
-      if (!narrowOn() || e.touches.length !== 1 || editable(e.target)) return;
+      if (!enabled || e.touches.length !== 1 || editable(e.target)) return;
       const p = e.touches[0];
-      const row = cardRow(e.target);
+      const row = narrowOn() ? cardRow(e.target) : null;
       st = { row, scroller: findScroller(e.target), x0: p.clientX, y0: p.clientY, lastY: p.clientY, lastT: Date.now(), t0: Date.now(), v: 0, mode: null };
       if (row) e.stopPropagation();
     }, { capture: true, passive: true });
