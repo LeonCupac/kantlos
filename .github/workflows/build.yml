@@ -50,6 +50,11 @@ jobs:
             test -f "$APPEX/$f" || { echo "Mangler $f i utvidelsen"; exit 1; }
           done
           plutil -p "$APPEX/Info.plist" | grep -q com.apple.Safari.web-extension
+          NILEX="$APP/PlugIns/NilexExtension.appex"
+          for f in manifest.json content.js popup.html popup.js popup.css icon-48.png toolbar-32.png; do
+            test -f "$NILEX/$f" || { echo "Mangler $f i Nilex-utvidelsen"; exit 1; }
+          done
+          plutil -p "$NILEX/Info.plist" | grep -q com.apple.Safari.web-extension
 
       - name: Pakk IPA
         run: |

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="popup.css">
+  <title>Kantløs Nilex</title>
+</head>
+<body>
+  <header>
+    <img src="icon-96.png" alt="" width="32" height="32">
+    <h1>Nilex</h1>
+  </header>
+
+  <section class="card">
+    <div class="label">Teknisk info</div>
+    <p class="status">Kopierer sidestrukturen (bare oppsett og størrelser, ingen tekst, navn eller saksinnhold) så den kan limes inn til Claude.</p>
+    <button id="dump">Kopier sidestruktur</button>
+    <p id="status" class="status"></p>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>

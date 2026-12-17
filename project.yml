@@ -40,6 +40,8 @@ targets:
     dependencies:
       - target: KantlosExtension
         embed: true
+      - target: NilexExtension
+        embed: true
   KantlosExtension:
     type: app-extension
     platform: iOS
@@ -60,3 +62,23 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: no.kantlos.app.extension
         PRODUCT_NAME: KantlosExtension
+  NilexExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NilexExtension/SafariWebExtensionHandler.swift
+      - path: NilexExtension/Resources
+        buildPhase: resources
+    info:
+      path: NilexExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Nilex
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: no.kantlos.app.nilex
+        PRODUCT_NAME: NilexExtension
