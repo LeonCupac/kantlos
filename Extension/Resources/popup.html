@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="popup.css">
+  <title>Kantløs</title>
+</head>
+<body>
+  <header>
+    <img src="icon-96.png" alt="" width="32" height="32">
+    <h1>Kantløs</h1>
+  </header>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="label">Aktiv på</div>
+        <div id="host" class="host">…</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="toggle" disabled>
+        <span class="slider"></span>
+      </label>
+    </div>
+    <p id="status" class="status"></p>
+  </section>
+
+  <section class="card" id="disabledCard" hidden>
+    <div class="label">Slått av på</div>
+    <ul id="disabledList"></ul>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>
