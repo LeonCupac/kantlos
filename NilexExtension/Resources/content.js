@@ -149,7 +149,7 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
   function schedule() {
     if (pending || !enabled) return;
     pending = true;
-    requestAnimationFrame(() => {
+    setTimeout(() => {
       pending = false;
       applyCss();
       const top = document.getElementById('top-pane');
@@ -158,7 +158,7 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
         if (document.documentElement.style.getPropertyValue('--kn-top') !== h) document.documentElement.style.setProperty('--kn-top', h);
       }
       document.querySelectorAll('.k-grid table').forEach(fitGrid);
-    });
+    }, 30);
   }
 
   function setEnabled(on) {
@@ -169,6 +169,7 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
   function start() {
     applyCss();
     new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+    schedule();
   }
 
   if (isTop) {
