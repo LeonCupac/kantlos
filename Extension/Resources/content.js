@@ -194,35 +194,6 @@
     return { left: r.left - dx, right: r.right - dx, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
   }
 
-  /** Klatre opp til hele knappegruppen, så den flyttes samlet. */
-  function clusterFor(el, zone) {
-    const W = document.documentElement.clientWidth || window.innerWidth;
-    let target = el;
-    for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
-      const r = originalRect(p);
-      if (r.width === 0 || r.height === 0) continue;
-      if (r.width > W * 0.5 || r.height > ZONE_HEIGHT * 1.5) break;
-      if (zone.side === 'right' && r.left < W * 0.45) break;
-      if (zone.side === 'left' && r.right > W * 0.55) break;
-      target = p;
-    }
-    return target;
-  }
-
-  function neededOffset(el, zone) {
-    const r = originalRect(el);
-    if (r.width === 0 || r.height === 0) return 0;
-    // Faste/klebrige elementer måles mot skjermen, resten mot toppen av siden.
-    const dy = isPinned(el) ? 0 : window.scrollY;
-    if (r.bottom + dy <= zone.top || r.top + dy >= zone.bottom) return 0;
-    if (zone.side === 'right') {
-      const over = r.right - zone.left;
-      return over > 0 ? -(over + MARGIN) : 0;
-    }
-    const over = zone.right - r.left;
-    return over > 0 ? over + MARGIN : 0;
-  }
-
   function applyShift(el, offset) {
     const s = shifted.get(el);
     if (s && Math.abs(s.offset - offset) < 0.5) return;
@@ -243,68 +214,119 @@
     for (const el of [...shifted.keys()]) clearShift(el);
   }
 
-  function scan() {
+  /** Ligger elementet inne i en karusell eller annen sidelengs-rulleliste? */
+  function insideScroller(el) {
+    const W = document.documentElement.clientWidth || window.innerWidth;
+    for (let n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const ox = getComputedStyle(n).overflowX;
+      if (ox === 'auto' || ox === 'scroll' || ox === 'hidden' || ox === 'clip') {
+        if (n.scrollWidth > n.clientWidth + 2 && n.getBoundingClientRect().width > W * 0.5) return true;
+      }
+    }
+    return false;
+  }
+
+  function isClickable(el) {
+    if (el.matches(INTERACTIVE)) return true;
+    const r = el.getBoundingClientRect();
+    if (r.width > 90 || r.height > 90) return false;
+    return getComputedStyle(el).cursor === 'pointer';
+  }
+
+  // Kandidater: klikkbare ting øverst til høyre som står fast eller ligger
+  // øverst på siden. Finnes ved full gjennomgang, og måles på nytt ved scrolling.
+  let candidates = [];
+
+  function collectCandidates(W, zoneBottom) {
+    const out = [];
+    const all = document.body.getElementsByTagName('*');
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      if (el.id === 'kantlos-lock') continue;
+      const r = originalRect(el);
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.right <= W * 0.5) continue;
+      if (r.width > W * 0.6) continue;
+      // Billig sjekk først: verken øverst på siden eller øverst på skjermen.
+      if (r.top + window.scrollY >= zoneBottom && r.top >= zoneBottom) continue;
+      if (!isClickable(el)) continue;
+      const pinned = isPinned(el);
+      const top = pinned ? r.top : r.top + window.scrollY;
+      if (top >= zoneBottom) continue;
+      if (insideScroller(el)) continue;
+      out.push(el);
+    }
+    return out;
+  }
+
+  function scan(full = true) {
     scanTimer = null;
     if (!enabled || !document.body) return;
     const ins = readInsets();
-    const zs = zones(ins);
+    const zs = zones(ins).filter((z) => z.side === 'right');
     if (zs.length === 0) {
+      candidates = [];
+      clearAll();
+      return;
+    }
+    const zone = zs[0];
+    const W = document.documentElement.clientWidth || window.innerWidth;
+
+    if (full || candidates.length === 0) candidates = collectCandidates(W, zone.bottom);
+    candidates = candidates.filter((el) => el.isConnected);
+
+    // Mål hver kandidat slik den ser ut på skjermen nå (uten vår forskyvning).
+    const measured = [];
+    for (const el of candidates) {
+      const r = originalRect(el);
+      if (r.width === 0 || r.height === 0) continue;
+      const pinned = isPinned(el);
+      // Ikke-faste elementer flyttes bare når de er øverst på siden.
+      if (!pinned && r.top + window.scrollY >= zone.bottom) continue;
+      measured.push({ el, r });
+    }
+
+    // Hvilke ligger under kamera/klokke akkurat nå?
+    const hits = measured.filter(({ r }) => r.right > zone.left && r.bottom > zone.top && r.top < zone.bottom);
+    if (hits.length === 0) {
       clearAll();
       return;
     }
 
-    const wanted = new Map();
-    const atTop = (r) => r.top + window.scrollY < zs[0].bottom;
-
-    // Gå gjennom alle klikkbare elementer og finn dem som ligger i hjørnet.
-    // (Safari svarer ikke på treff-tester under kolonnen, så vi måler i stedet.)
-    const minLeft = Math.min(...zs.map((z) => z.left));
-    const maxRight = Math.max(...zs.map((z) => z.right));
-    const hasLeftZone = zs.some((z) => z.side === 'left');
-    const done = new Set();
-    for (const el of document.querySelectorAll(INTERACTIVE)) {
-      if (done.has(el)) continue;
-      const r = originalRect(el);
-      if (r.width === 0 || r.height === 0) continue;
-      if (!hasLeftZone && r.right <= minLeft) continue;
-      if (r.left >= maxRight) continue;
-      const pinned = isPinned(el);
-      const top = pinned ? r.top : r.top + window.scrollY;
-      if (top >= zs[0].bottom || r.bottom + (pinned ? 0 : window.scrollY) <= 0) continue;
-      for (const zone of zs) {
-        if (r.right <= zone.left || r.left >= zone.right) continue;
-        const target = clusterFor(el, zone);
-        done.add(target);
-        const off = neededOffset(target, zone);
-        if (off !== 0) {
-          const prev = wanted.get(target) || 0;
-          wanted.set(target, Math.abs(off) > Math.abs(prev) ? off : prev);
-        }
-      }
+    // Flytt hele gruppen like langt, så knappene beholder avstanden seg imellom.
+    let offset = 0;
+    let bandTop = Infinity;
+    let bandBottom = -Infinity;
+    for (const { r } of hits) {
+      offset = Math.max(offset, r.right - zone.left + MARGIN);
+      bandTop = Math.min(bandTop, r.top);
+      bandBottom = Math.max(bandBottom, r.bottom);
     }
+    const movers = measured
+      .filter(({ r }) => r.bottom > bandTop - 4 && r.top < bandBottom + 4)
+      .map(({ el }) => el);
+    // Ikke flytt både et element og noe inni det (da flyttes det dobbelt).
+    const moverSet = new Set(movers);
+    const roots = movers.filter((el) => {
+      for (let n = el.parentElement; n; n = n.parentElement) if (moverSet.has(n)) return false;
+      return true;
+    });
+    const rootSet = new Set(roots);
 
-    // Knapper vi allerede har flyttet havner ikke i området lenger,
-    // så de sjekkes for seg.
-    for (const el of shifted.keys()) {
-      if (!el.isConnected) { shifted.delete(el); continue; }
-      if (wanted.has(el)) continue;
-      let off = 0;
-      for (const zone of zs) {
-        const o = neededOffset(el, zone);
-        if (o !== 0) off = o;
-      }
-      const r = originalRect(el);
-      if (off !== 0 && (isPinned(el) || atTop(r))) wanted.set(el, off);
-      else clearShift(el);
-    }
-
-    for (const [el, off] of wanted) applyShift(el, off);
+    for (const el of [...shifted.keys()]) if (!rootSet.has(el)) clearShift(el);
+    for (const el of roots) applyShift(el, -offset);
   }
 
-  function scheduleScan(delay = 150) {
+  let pendingFull = false;
+  function scheduleScan(delay = 150, full = true) {
     if (!enabled) return;
+    pendingFull = pendingFull || full;
     if (scanTimer) clearTimeout(scanTimer);
-    scanTimer = setTimeout(scan, delay);
+    scanTimer = setTimeout(() => {
+      const f = pendingFull;
+      pendingFull = false;
+      scan(f);
+    }, delay);
   }
 
   let scrollQueued = false;
@@ -314,7 +336,7 @@
     scrollQueued = true;
     requestAnimationFrame(() => {
       scrollQueued = false;
-      scheduleScan(80);
+      scheduleScan(80, false);
     });
   }
 
@@ -327,6 +349,7 @@
     window.addEventListener('resize', onResize, { passive: true });
     window.addEventListener('orientationchange', onResize, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true });
+    if (window.visualViewport) window.visualViewport.addEventListener('scroll', snapBack, { passive: true });
     window.addEventListener('load', () => scheduleScan(0));
     document.addEventListener('DOMContentLoaded', () => scheduleScan(0), { once: true });
     if (!domObserver) {
@@ -344,6 +367,7 @@
     window.removeEventListener('resize', onResize);
     window.removeEventListener('orientationchange', onResize);
     window.removeEventListener('scroll', onScroll);
+    if (window.visualViewport) window.visualViewport.removeEventListener('scroll', snapBack);
     if (domObserver) domObserver.disconnect();
     domObserver = null;
     if (scanTimer) clearTimeout(scanTimer);
@@ -365,8 +389,8 @@
       lockStyle = document.createElement('style');
       lockStyle.id = 'kantlos-lock';
       lockStyle.textContent =
-        'html{touch-action:pan-y pinch-zoom!important;overscroll-behavior-x:none!important;overflow-x:clip!important}' +
-        'body{overscroll-behavior-x:none!important;overflow-x:clip!important}';
+        'html{touch-action:pan-y pinch-zoom!important;overscroll-behavior-x:none!important;overflow-x:hidden!important}' +
+        'body{overscroll-behavior-x:none!important;overflow-x:clip!important;touch-action:pan-y pinch-zoom!important}';
     }
     if (!lockStyle.isConnected) (document.head || document.documentElement).appendChild(lockStyle);
   }
@@ -376,7 +400,12 @@
   }
 
   function snapBack() {
-    if (enabled && targetWidth && window.scrollX !== 0 && (!window.visualViewport || window.visualViewport.scale <= 1.01)) {
+    if (!enabled || !targetWidth) return;
+    const vv = window.visualViewport;
+    if (vv && vv.scale > 1.01) return; // brukeren har zoomet inn med vilje
+    const sx = document.scrollingElement ? document.scrollingElement.scrollLeft : 0;
+    if (window.scrollX !== 0 || sx !== 0 || (vv && vv.offsetLeft > 0.5)) {
+      if (document.scrollingElement) document.scrollingElement.scrollLeft = 0;
       window.scrollTo(0, window.scrollY);
     }
   }
