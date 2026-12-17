@@ -309,6 +309,7 @@
 
   let scrollQueued = false;
   function onScroll() {
+    snapBack();
     if (scrollQueued) return;
     scrollQueued = true;
     requestAnimationFrame(() => {
@@ -350,6 +351,36 @@
     clearAll();
   }
 
+  // ---------- sidelengs scrolling ----------
+  //
+  // Siden er nå bredere enn området Safari regner som synlig, så Safari lar
+  // deg dra siden sidelengs. Det stopper vi: bare loddrett panorering på
+  // selve siden (karuseller inne på siden scroller fortsatt), og hvis siden
+  // likevel havner til siden, legges den tilbake.
+
+  let lockStyle = null;
+
+  function lockHorizontal() {
+    if (!lockStyle) {
+      lockStyle = document.createElement('style');
+      lockStyle.id = 'kantlos-lock';
+      lockStyle.textContent =
+        'html{touch-action:pan-y pinch-zoom!important;overscroll-behavior-x:none!important;overflow-x:clip!important}' +
+        'body{overscroll-behavior-x:none!important;overflow-x:clip!important}';
+    }
+    if (!lockStyle.isConnected) (document.head || document.documentElement).appendChild(lockStyle);
+  }
+
+  function unlockHorizontal() {
+    if (lockStyle) lockStyle.remove();
+  }
+
+  function snapBack() {
+    if (enabled && targetWidth && window.scrollX !== 0 && (!window.visualViewport || window.visualViewport.scale <= 1.01)) {
+      window.scrollTo(0, window.scrollY);
+    }
+  }
+
   // ---------- av/på ----------
 
   function enable() {
@@ -357,6 +388,8 @@
     enabled = true;
     startMetaWatch();
     startLayoutWatch();
+    if (document.head || document.documentElement) lockHorizontal();
+    document.addEventListener('DOMContentLoaded', lockHorizontal, { once: true });
   }
 
   function disable() {
@@ -364,6 +397,7 @@
     enabled = false;
     stopLayoutWatch();
     stopMetaWatch();
+    unlockHorizontal();
   }
 
   function applySettings(disabledHosts) {
