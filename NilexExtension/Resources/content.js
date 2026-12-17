@@ -197,51 +197,100 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
     (document.head || document.documentElement).append(el);
   }
 
+  // Sammenbrettet stopper Nilex (Kendo-splitterne) fingerbevegelser på iPhone, så siden ikke
+  // scroller. Vi scroller selv: finn nærmeste rullbare boks og flytt den med fingeren,
+  // med litt fart etter at fingeren slippes. Trykk på sakskort åpner saken via Kendo.
+  const narrowOn = () => enabled && window.innerWidth < 700;
+
+  function findScroller(el) {
+    for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+      if (n.nodeType !== 1) continue;
+      const oy = getComputedStyle(n).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight + 1) return n;
+    }
+    const se = document.scrollingElement;
+    return se && se.scrollHeight > se.clientHeight + 1 ? se : null;
+  }
+
   function guardGridTouch() {
-    let row = null;
-    let moved = false;
-    let x0 = 0;
-    let y0 = 0;
-    let t0 = 0;
-    const cardRow = (t) =>
-      enabled && window.innerWidth < 700 && t && t.closest ? t.closest('table.kn-cards > tbody > tr') : null;
+    let st = null; // { row, scroller, x0, y0, lastY, lastT, v, mode, t0 }
+    let glide = 0;
+
+    const cardRow = (t) => (t && t.closest ? t.closest('table.kn-cards > tbody > tr') : null);
+    const editable = (t) => t && t.closest && t.closest('input, textarea, select, [contenteditable="true"], .k-editor');
 
     window.addEventListener('touchstart', (e) => {
-      row = e.touches.length === 1 ? cardRow(e.target) : null;
-      if (!row) return;
+      cancelAnimationFrame(glide);
+      st = null;
+      if (!narrowOn() || e.touches.length !== 1 || editable(e.target)) return;
       const p = e.touches[0];
-      x0 = p.clientX; y0 = p.clientY; t0 = Date.now(); moved = false;
-      e.stopPropagation();
+      const row = cardRow(e.target);
+      st = { row, scroller: findScroller(e.target), x0: p.clientX, y0: p.clientY, lastY: p.clientY, lastT: Date.now(), t0: Date.now(), v: 0, mode: null };
+      if (row) e.stopPropagation();
     }, { capture: true, passive: true });
 
     window.addEventListener('touchmove', (e) => {
-      if (!row) return;
+      if (!st) return;
       const p = e.touches[0];
-      if (p && (Math.abs(p.clientX - x0) > 10 || Math.abs(p.clientY - y0) > 10)) moved = true;
-      e.stopPropagation();
-    }, { capture: true, passive: true });
+      if (!p) return;
+      const dx = p.clientX - st.x0;
+      const dy = p.clientY - st.y0;
+      if (!st.mode && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+        // Sideveis (fanerader) får Safari ta seg av selv.
+        st.mode = Math.abs(dy) >= Math.abs(dx) && st.scroller ? 'scroll' : 'native';
+      }
+      if (st.mode === 'scroll') {
+        e.preventDefault();
+        e.stopPropagation();
+        const now = Date.now();
+        const step = p.clientY - st.lastY;
+        st.scroller.scrollTop -= step;
+        const dt = Math.max(1, now - st.lastT);
+        st.v = 0.8 * (step / dt) + 0.2 * st.v;
+        st.lastY = p.clientY;
+        st.lastT = now;
+      } else if (st.row) {
+        e.stopPropagation();
+      }
+    }, { capture: true, passive: false });
 
     window.addEventListener('touchend', (e) => {
-      if (!row) return;
-      const tr = row;
-      row = null;
+      if (!st) return;
+      const s0 = st;
+      st = null;
+      if (s0.mode === 'scroll') {
+        e.stopPropagation();
+        let v = Date.now() - s0.lastT > 80 ? 0 : s0.v; // px per ms
+        let last = performance.now();
+        const el = s0.scroller;
+        const tick = (now) => {
+          const dt = now - last;
+          last = now;
+          el.scrollTop -= v * dt;
+          v *= Math.pow(0.995, dt);
+          if (Math.abs(v) > 0.02) glide = requestAnimationFrame(tick);
+        };
+        if (Math.abs(v) > 0.1) glide = requestAnimationFrame(tick);
+        return;
+      }
+      if (!s0.row) return;
       e.stopPropagation();
-      if (moved || Date.now() - t0 > 700) return;
+      if (s0.mode || Date.now() - s0.t0 > 700) return;
       // Ikke la Safari lage mus- og klikkhendelser (de utløser forhåndsvisningen).
       e.preventDefault();
       injectPageScript();
-      tr.dispatchEvent(new CustomEvent('kn-open-row', { bubbles: true }));
+      s0.row.dispatchEvent(new CustomEvent('kn-open-row', { bubbles: true }));
     }, { capture: true, passive: false });
 
     window.addEventListener('touchcancel', (e) => {
-      if (row) e.stopPropagation();
-      row = null;
+      if (st && st.row) e.stopPropagation();
+      st = null;
     }, { capture: true, passive: true });
 
     // Mus/peker-hendelser fra trykk i kortene (forhåndsvisning, markering) stoppes også.
     for (const type of ['mouseover', 'mouseout', 'mousedown', 'mouseup', 'click', 'pointerdown', 'pointerup', 'pointermove', 'pointerover']) {
       window.addEventListener(type, (e) => {
-        if (cardRow(e.target)) e.stopPropagation();
+        if (narrowOn() && cardRow(e.target)) e.stopPropagation();
       }, { capture: true });
     }
   }
