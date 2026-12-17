@@ -6,7 +6,9 @@
   const api = globalThis.browser || globalThis.chrome;
   const isTop = window === window.top;
 
-  const T = '.new-tab-item-toppanel.ticket';
+  // Ekstra spesifisitet: Nilex' egne media queries bruker !important med samme vekt,
+  // og lastes etter oss på iPhone.
+  const T = 'html body .new-tab-item-toppanel.ticket.ticket';
   const CSS = `
 /* Saksvisning: skjul Artikler-panelet til høyre og den andre delelinjen */
 ${T} > .new-tab-item-rightpanel,
@@ -16,7 +18,7 @@ ${T} > .new-tab-item-leftpanel { width: 280px !important; }
 ${T} > .k-splitbar { left: 280px !important; }
 ${T} > .midcoontentnew { left: 283px !important; width: calc(100% - 283px) !important; }
 /* Nilex' egne media queries skyver midtpanelet 300px ut av syne mellom 768 og 900px */
-${T} .new-tab-item-midpanel { margin-left: 0 !important; width: 100% !important; }
+${T} .new-tab-item-midpanel { margin: 0 !important; width: 100% !important; }
 /* Fanene i midten: fullt navn, sveip sideveis i stedet for avkuttet tekst */
 ${T} .middel-tab-container { white-space: nowrap !important; overflow-x: auto !important; overflow-y: hidden !important; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 ${T} .middel-tab-container::-webkit-scrollbar { display: none; }
@@ -30,7 +32,7 @@ ${T} .ticket-header-container, ${T} .ticket-header-container .actions { flex-wra
 /* Felt med søkeknapp: plass til knappen på samme linje */
 ${T} .left-div-create-entity-control-div .deletesearch { width: calc(100% - 44px) !important; }
 /* Bunnlinjen (hurtigsteg og status) går 50px for langt til høyre: hold den innenfor skjermen */
-${T} .new-tab-item-bottompanel { left: 50px !important; right: 0 !important; width: auto !important; box-sizing: border-box !important; padding-right: 8px !important; }
+${T} .new-tab-item-bottompanel { margin-left: 0 !important; left: 50px !important; right: 0 !important; width: auto !important; box-sizing: border-box !important; padding-right: 8px !important; }
 ${T} .new-tab-item-bottompanel footer, ${T} .new-tab-item-bottompanel .pane.left { width: auto !important; max-width: 100% !important; }
 /* Sakslister: Emne brytes over flere linjer i stedet for å kuttes */
 ${Array.from({ length: 60 }, (_, i) => `table.kn-emne-${i + 1} > tbody > tr > td:nth-child(${i + 1})`).join(',\n')} {
@@ -48,7 +50,9 @@ ${Array.from({ length: 60 }, (_, i) => `table.kn-emne-${i + 1} > tbody > tr > td
       styleEl.id = 'kantlos-nilex';
       styleEl.textContent = CSS;
     }
-    if (!styleEl.isConnected) (document.head || document.documentElement).append(styleEl);
+    const parent = document.head || document.documentElement;
+    // Hold stilarket sist, så det vinner over Nilex-stiler som legges til senere.
+    if (!styleEl.isConnected || (parent === document.head && parent.lastElementChild !== styleEl)) parent.append(styleEl);
   }
 
   // Sakslister (Kendo-grid): én tabell med <colgroup> som følger de synlige kolonnene.
