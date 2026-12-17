@@ -29,18 +29,48 @@
   const shifted = new Map();
 
   // ---------- viewport ----------
+  //
+  // Når Safari viser knappekolonnen ved siden av siden, legger den ut siden
+  // med en smalere bredde enn skjermen. Vi ber om full skjermbredde i
+  // viewport-taggen, så siden tegnes helt ut under kolonnen.
+
+  let baseWidth = 0;     // bredden Safari ga siden selv (CSS-piksler)
+  let targetWidth = 0;   // bredden vi ber om (hele skjermen)
+  let lastScreen = 0;
+
+  function screenWidth() {
+    const a = screen.width, b = screen.height;
+    const landscape = window.matchMedia && window.matchMedia('(orientation: landscape)').matches;
+    return landscape ? Math.max(a, b) : Math.min(a, b);
+  }
+
+  function buildContent(original, width) {
+    const parts = original
+      .split(/[,;]/)
+      .map((p) => p.trim())
+      .filter((p) => p && !/^(width|viewport-fit)\s*=/i.test(p));
+    if (width) parts.unshift(`width=${width}`);
+    parts.push('viewport-fit=cover');
+    return parts.join(', ');
+  }
 
   function patchMeta(meta) {
-    const content = meta.getAttribute('content') || '';
-    if (meta.dataset.kantlosPatched === '1' && /viewport-fit\s*=\s*cover/i.test(content)) return;
-    if (meta.dataset.kantlosPatched !== '1') meta.dataset.kantlosOriginal = content;
-    const cleaned = content
-      .split(',')
-      .map((p) => p.trim())
-      .filter((p) => p && !/^viewport-fit\s*=/i.test(p));
-    cleaned.push('viewport-fit=cover');
+    if (meta.dataset.kantlosPatched === '1') {
+      // Siden kan ha skrevet over taggen; legg vår versjon tilbake.
+      const want = buildContent(meta.dataset.kantlosOriginal || '', targetWidth);
+      if (meta.getAttribute('content') !== want) meta.setAttribute('content', want);
+      return;
+    }
+    const original = meta.getAttribute('content') || '';
+    // Siden er ikke laget for mobil: la den være.
+    if (!/width\s*=\s*device-width/i.test(original) && !/initial-scale/i.test(original)) return;
+    meta.dataset.kantlosOriginal = original;
+    // Mål bredden Safari selv ga siden, før vi endrer noe.
+    baseWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+    lastScreen = screenWidth();
+    targetWidth = lastScreen - baseWidth >= 20 ? lastScreen : 0;
     meta.dataset.kantlosPatched = '1';
-    meta.setAttribute('content', cleaned.join(', '));
+    meta.setAttribute('content', buildContent(original, targetWidth));
   }
 
   function unpatchMeta(meta) {
@@ -52,6 +82,21 @@
 
   function viewportMetas() {
     return document.querySelectorAll('meta[name="viewport" i]');
+  }
+
+  /** Skjermen er rotert eller brettet: mål på nytt. */
+  function remeasure() {
+    if (!enabled) return;
+    if (screenWidth() === lastScreen) return;
+    const metas = viewportMetas();
+    if (metas.length === 0) return;
+    if (metaObserver) metaObserver.disconnect();
+    metas.forEach(unpatchMeta);
+    requestAnimationFrame(() => {
+      metas.forEach(patchMeta);
+      observeHead();
+      scheduleScan(50);
+    });
   }
 
   function handleMetaRecords(records) {
@@ -69,35 +114,36 @@
     }
   }
 
+  const OBSERVE = { childList: true, subtree: true, attributes: true, attributeFilter: ['content'] };
+
+  function observeHead() {
+    if (!metaObserver) return;
+    metaObserver.observe(document.head || document.documentElement || document, OBSERVE);
+  }
+
   function startMetaWatch() {
     viewportMetas().forEach(patchMeta);
     if (metaObserver) return;
     metaObserver = new MutationObserver(handleMetaRecords);
-    metaObserver.observe(document.documentElement || document, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['content'],
-    });
-    // Bare hode-endringer trengs etter at siden er lastet.
-    document.addEventListener('DOMContentLoaded', () => {
+    metaObserver.observe(document.documentElement || document, OBSERVE);
+    // Etter at siden er lastet holder det å følge med på <head>.
+    const narrow = () => {
       if (!metaObserver) return;
       handleMetaRecords(metaObserver.takeRecords());
       metaObserver.disconnect();
       viewportMetas().forEach(patchMeta);
-      metaObserver.observe(document.head || document.documentElement, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['content'],
-      });
-    }, { once: true });
+      observeHead();
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', narrow, { once: true });
+    else narrow();
   }
 
   function stopMetaWatch() {
     if (metaObserver) metaObserver.disconnect();
     metaObserver = null;
     viewportMetas().forEach(unpatchMeta);
+    baseWidth = 0;
+    targetWidth = 0;
   }
 
   // ---------- måling ----------
@@ -122,12 +168,14 @@
     return r;
   }
 
-  /** Områdene øverst i hjørnene som dekkes av kamera/statuskolonnen. */
+  /** Områdene øverst i hjørnet som dekkes av klokke, kamera og statusikoner. */
   function zones(ins) {
     const W = document.documentElement.clientWidth || window.innerWidth;
     const h = ZONE_HEIGHT + ins.top;
+    // Kolonnen: det vi la til av bredde, eller safe-area hvis Safari bruker det.
+    const column = Math.max(targetWidth ? targetWidth - baseWidth : 0, ins.right);
     const z = [];
-    if (ins.right > 0) z.push({ side: 'right', left: W - ins.right, right: W, top: 0, bottom: h });
+    if (column > 0) z.push({ side: 'right', left: W - column, right: W, top: 0, bottom: h });
     if (ins.left > 0) z.push({ side: 'left', left: 0, right: ins.left, top: 0, bottom: h });
     return z;
   }
@@ -268,9 +316,14 @@
     });
   }
 
+  function onResize() {
+    remeasure();
+    scheduleScan();
+  }
+
   function startLayoutWatch() {
-    window.addEventListener('resize', scheduleScan, { passive: true });
-    window.addEventListener('orientationchange', scheduleScan, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('orientationchange', onResize, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('load', () => scheduleScan(0));
     document.addEventListener('DOMContentLoaded', () => scheduleScan(0), { once: true });
@@ -286,8 +339,8 @@
   }
 
   function stopLayoutWatch() {
-    window.removeEventListener('resize', scheduleScan);
-    window.removeEventListener('orientationchange', scheduleScan);
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('orientationchange', onResize);
     window.removeEventListener('scroll', onScroll);
     if (domObserver) domObserver.disconnect();
     domObserver = null;
@@ -330,12 +383,26 @@
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || msg.type !== 'kantlos:status') return;
     const ins = enabled ? readInsets() : lastInsets;
+    const m = viewportMetas()[0];
     sendResponse({
       host,
       enabled,
       insets: ins,
       moved: shifted.size,
-      hasViewportMeta: viewportMetas().length > 0,
+      hasViewportMeta: !!m,
+      widened: targetWidth > 0,
+      debug: {
+        screen: `${screen.width}x${screen.height}`,
+        inner: `${window.innerWidth}x${window.innerHeight}`,
+        client: document.documentElement.clientWidth,
+        visual: window.visualViewport ? Math.round(window.visualViewport.width) + '@' + window.visualViewport.scale.toFixed(2) : '-',
+        dpr: window.devicePixelRatio,
+        base: baseWidth,
+        target: targetWidth,
+        insets: `${ins.top}/${ins.right}/${ins.bottom}/${ins.left}`,
+        meta: m ? m.getAttribute('content') : '-',
+        original: m ? m.dataset.kantlosOriginal || '-' : '-',
+      },
     });
   });
 })();
