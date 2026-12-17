@@ -12,8 +12,6 @@
   const ZONE_HEIGHT = 170;
   // Luft mellom flyttet knapp og kanten av området.
   const MARGIN = 10;
-  // Hvor tett vi prøver punkter i området når vi leter etter knapper.
-  const STEP = 10;
 
   const INTERACTIVE =
     'a[href],button,[role="button"],[role="link"],[role="menuitem"],input:not([type="hidden"]),' +
@@ -258,26 +256,29 @@
     const wanted = new Map();
     const atTop = (r) => r.top + window.scrollY < zs[0].bottom;
 
-    for (const zone of zs) {
-      const seen = new Set();
-      const done = new Set();
-      for (let y = zone.top + STEP / 2; y < zone.bottom; y += STEP) {
-        for (let x = zone.left + 1; x < zone.right; x += STEP) {
-          for (const hit of document.elementsFromPoint(x, y)) {
-            if (seen.has(hit)) continue;
-            seen.add(hit);
-            const el = hit.closest(INTERACTIVE);
-            if (!el || done.has(el)) continue;
-            done.add(el);
-            const r = originalRect(el);
-            if (!isPinned(el) && !atTop(r)) continue;
-            const target = clusterFor(el, zone);
-            const off = neededOffset(target, zone);
-            if (off !== 0) {
-              const prev = wanted.get(target) || 0;
-              wanted.set(target, Math.abs(off) > Math.abs(prev) ? off : prev);
-            }
-          }
+    // Gå gjennom alle klikkbare elementer og finn dem som ligger i hjørnet.
+    // (Safari svarer ikke på treff-tester under kolonnen, så vi måler i stedet.)
+    const minLeft = Math.min(...zs.map((z) => z.left));
+    const maxRight = Math.max(...zs.map((z) => z.right));
+    const hasLeftZone = zs.some((z) => z.side === 'left');
+    const done = new Set();
+    for (const el of document.querySelectorAll(INTERACTIVE)) {
+      if (done.has(el)) continue;
+      const r = originalRect(el);
+      if (r.width === 0 || r.height === 0) continue;
+      if (!hasLeftZone && r.right <= minLeft) continue;
+      if (r.left >= maxRight) continue;
+      const pinned = isPinned(el);
+      const top = pinned ? r.top : r.top + window.scrollY;
+      if (top >= zs[0].bottom || r.bottom + (pinned ? 0 : window.scrollY) <= 0) continue;
+      for (const zone of zs) {
+        if (r.right <= zone.left || r.left >= zone.right) continue;
+        const target = clusterFor(el, zone);
+        done.add(target);
+        const off = neededOffset(target, zone);
+        if (off !== 0) {
+          const prev = wanted.get(target) || 0;
+          wanted.set(target, Math.abs(off) > Math.abs(prev) ? off : prev);
         }
       }
     }
