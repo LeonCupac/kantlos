@@ -699,8 +699,12 @@
     removeVw();
   }
 
+  // Sider med egen tilpasning i Kantløs-appen (Nilex-utvidelsen). Kantløs holder seg unna,
+  // ellers kjemper de to om viewport og trykk.
+  const OWN_ADAPTATION = ['nilex.lillestrom.kommune.no'];
+
   function applySettings(disabledHosts) {
-    const off = Array.isArray(disabledHosts) && disabledHosts.includes(host);
+    const off = OWN_ADAPTATION.includes(host) || (Array.isArray(disabledHosts) && disabledHosts.includes(host));
     if (off) disable();
     else enable();
   }
