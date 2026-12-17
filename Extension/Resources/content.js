@@ -311,10 +311,28 @@
       for (let n = el.parentElement; n; n = n.parentElement) if (moverSet.has(n)) return false;
       return true;
     });
-    const rootSet = new Set(roots);
+    // Klatre opp til den minste gruppen knappen hører til (f.eks. «Logg på» +
+    // meny med skillestrek), så skillestreker og ikoner følger med.
+    const groupOf = (el) => {
+      let best = el;
+      for (let n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+        const r = originalRect(n);
+        if (r.width === 0 && r.height === 0) continue; // display: contents o.l.
+        if (r.width > W * 0.6 || r.left < W * 0.3 || r.height > ZONE_HEIGHT) break;
+        best = n;
+      }
+      return best;
+    };
+    const grouped = [...new Set(roots.map(groupOf))];
+    const groupedSet = new Set(grouped);
+    const finalRoots = grouped.filter((el) => {
+      for (let n = el.parentElement; n; n = n.parentElement) if (groupedSet.has(n)) return false;
+      return true;
+    });
+    const rootSet = new Set(finalRoots);
 
     for (const el of [...shifted.keys()]) if (!rootSet.has(el)) clearShift(el);
-    for (const el of roots) applyShift(el, -offset);
+    for (const el of finalRoots) applyShift(el, -offset);
   }
 
   let pendingFull = false;
