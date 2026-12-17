@@ -171,42 +171,79 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
     if (on) schedule(); else { applyCss(); restoreGrids(); }
   }
 
-  // Kendo-griden fanger berøring for markering (touch/pointer) og stopper vanlig scrolling.
-  // I kortvisningen lar vi Kendo bare se rene trykk: bevegelse sendes ikke videre,
-  // og et fingerløft etter scrolling stoppes så det ikke blir tolket som et trykk.
+  // Kortvisning (sammenbrettet): Kendo-griden fanger berøring for markering og viser en
+  // forhåndsvisning ved «hover», så siden verken scroller eller åpner saken. Vi holder alle
+  // berørings- og musehendelser i kortene unna Nilex, lar Safari scrolle selv, og åpner
+  // saken ved et rent trykk gjennom Kendo i sidens egen kontekst.
+  const PAGE_SCRIPT = `(() => {
+    if (window.__knOpen) return; window.__knOpen = true;
+    document.addEventListener('kn-open-row', (e) => {
+      const tr = e.target;
+      const $ = window.jQuery;
+      if (!$ || !tr) return;
+      const grid = $(tr).closest('.k-grid').data('kendoGrid');
+      if (!grid) return;
+      grid.clearSelection();
+      grid.select(tr);
+      grid.trigger('change');
+    });
+  })();`;
+
+  function injectPageScript() {
+    if (document.getElementById('kantlos-nilex-page')) return;
+    const el = document.createElement('script');
+    el.id = 'kantlos-nilex-page';
+    el.textContent = PAGE_SCRIPT;
+    (document.head || document.documentElement).append(el);
+  }
+
   function guardGridTouch() {
-    let active = false;
+    let row = null;
     let moved = false;
     let x0 = 0;
     let y0 = 0;
-    const inCards = (t) => enabled && window.innerWidth < 700 && t && t.closest && t.closest('table.kn-cards > tbody');
-    const pos = (e) => (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
-    const down = (e) => {
-      if (e.pointerType && e.pointerType !== 'touch') return;
-      active = !!inCards(e.target);
-      moved = false;
-      const p = pos(e);
-      x0 = p.clientX; y0 = p.clientY;
-    };
-    const move = (e) => {
-      if (!active || (e.pointerType && e.pointerType !== 'touch')) return;
-      const p = pos(e);
-      if (Math.abs(p.clientX - x0) > 8 || Math.abs(p.clientY - y0) > 8) moved = true;
+    let t0 = 0;
+    const cardRow = (t) =>
+      enabled && window.innerWidth < 700 && t && t.closest ? t.closest('table.kn-cards > tbody > tr') : null;
+
+    window.addEventListener('touchstart', (e) => {
+      row = e.touches.length === 1 ? cardRow(e.target) : null;
+      if (!row) return;
+      const p = e.touches[0];
+      x0 = p.clientX; y0 = p.clientY; t0 = Date.now(); moved = false;
       e.stopPropagation();
-    };
-    const up = (e) => {
-      if (!active || (e.pointerType && e.pointerType !== 'touch')) return;
-      if (moved) e.stopPropagation();
-    };
-    const opt = { capture: true, passive: true };
-    window.addEventListener('touchstart', down, opt);
-    window.addEventListener('pointerdown', down, opt);
-    window.addEventListener('touchmove', move, opt);
-    window.addEventListener('pointermove', move, opt);
-    window.addEventListener('touchend', up, opt);
-    window.addEventListener('pointerup', up, opt);
-    window.addEventListener('touchcancel', () => { active = false; }, opt);
-    window.addEventListener('pointercancel', () => { active = false; }, opt);
+    }, { capture: true, passive: true });
+
+    window.addEventListener('touchmove', (e) => {
+      if (!row) return;
+      const p = e.touches[0];
+      if (p && (Math.abs(p.clientX - x0) > 10 || Math.abs(p.clientY - y0) > 10)) moved = true;
+      e.stopPropagation();
+    }, { capture: true, passive: true });
+
+    window.addEventListener('touchend', (e) => {
+      if (!row) return;
+      const tr = row;
+      row = null;
+      e.stopPropagation();
+      if (moved || Date.now() - t0 > 700) return;
+      // Ikke la Safari lage mus- og klikkhendelser (de utløser forhåndsvisningen).
+      e.preventDefault();
+      injectPageScript();
+      tr.dispatchEvent(new CustomEvent('kn-open-row', { bubbles: true }));
+    }, { capture: true, passive: false });
+
+    window.addEventListener('touchcancel', (e) => {
+      if (row) e.stopPropagation();
+      row = null;
+    }, { capture: true, passive: true });
+
+    // Mus/peker-hendelser fra trykk i kortene (forhåndsvisning, markering) stoppes også.
+    for (const type of ['mouseover', 'mouseout', 'mousedown', 'mouseup', 'click', 'pointerdown', 'pointerup', 'pointermove', 'pointerover']) {
+      window.addEventListener(type, (e) => {
+        if (cardRow(e.target)) e.stopPropagation();
+      }, { capture: true });
+    }
   }
 
   function start() {
