@@ -24,3 +24,10 @@ $('dump').addEventListener('click', async () => {
     $('status').textContent = 'Fikk ikke kontakt med siden. Åpne Nilex og gi utvidelsen tilgang til nilex.lillestrom.kommune.no.';
   }
 });
+
+(async () => {
+  const toggle = $('toggle');
+  const res = await api.storage.local.get('nilexOff');
+  toggle.checked = !(res && res.nilexOff);
+  toggle.addEventListener('change', () => api.storage.local.set({ nilexOff: !toggle.checked }));
+})();

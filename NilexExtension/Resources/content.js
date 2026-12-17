@@ -1,9 +1,138 @@
-// Kantløs Nilex: gjør Nilex brukbar på mobil.
-// Versjon 0: bare innsamling av sidestruktur (ingen tekst, navn eller feltverdier),
-// så vi vet hva som skal tilpasses.
+// Kantløs Nilex: gjør Nilex brukbar på mobil (utbrettet iPhone, 100 % zoom).
+// 1) CSS som retter opp saksvisningen (Kendo-splitter) og fjerner Artikler-panelet.
+// 2) Saksliste-tabeller: Emne får plassen, ekstremt brede kolonner krympes.
+// 3) «Teknisk info»: kopierer sidestruktur uten tekst, navn eller feltverdier.
 (() => {
   const api = globalThis.browser || globalThis.chrome;
   const isTop = window === window.top;
+
+  const T = '.new-tab-item-toppanel.ticket';
+  const CSS = `
+/* Saksvisning: skjul Artikler-panelet til høyre og den andre delelinjen */
+${T} > .new-tab-item-rightpanel,
+${T} > .k-splitbar ~ .k-splitbar { display: none !important; }
+/* Venstre felt-panel fast bredde, midten tar resten */
+${T} > .new-tab-item-leftpanel { width: 280px !important; }
+${T} > .k-splitbar { left: 280px !important; }
+${T} > .midcoontentnew { left: 283px !important; width: calc(100% - 283px) !important; }
+/* Nilex' egne media queries skyver midtpanelet 300px ut av syne mellom 768 og 900px */
+${T} .new-tab-item-midpanel { margin-left: 0 !important; width: 100% !important; }
+/* Fanene i midten: fullt navn, sveip sideveis i stedet for avkuttet tekst */
+${T} .middel-tab-container { white-space: nowrap !important; overflow-x: auto !important; overflow-y: hidden !important; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+${T} .middel-tab-container::-webkit-scrollbar { display: none; }
+${T} .middel-tab-container > div { display: inline-block !important; width: auto !important; float: none !important; vertical-align: top; }
+${T} .middel-tab-container .toppantab { width: auto !important; min-width: 0 !important; max-width: none !important; float: none !important; display: inline-block !important; }
+${T} .middel-tab-container .toppantab span { overflow: visible !important; text-overflow: clip !important; }
+/* Sakshodet: knappene (status/skjema) brytes under i stedet for å havne utenfor */
+${T} .form-container { flex: 1 1 auto !important; min-width: 0 !important; flex-wrap: wrap !important; }
+${T} .form-inner { flex: 1 1 260px !important; min-width: 0 !important; }
+${T} .ticket-header-container, ${T} .ticket-header-container .actions { flex-wrap: wrap !important; }
+/* Felt med søkeknapp: plass til knappen på samme linje */
+${T} .left-div-create-entity-control-div .deletesearch { width: calc(100% - 44px) !important; }
+/* Sakslister: Emne brytes over flere linjer i stedet for å kuttes */
+${Array.from({ length: 60 }, (_, i) => `table.kn-emne-${i + 1} > tbody > tr > td:nth-child(${i + 1})`).join(',\n')} {
+  white-space: normal !important; text-overflow: clip !important; overflow: visible !important; word-break: break-word;
+}
+`;
+
+  let styleEl = null;
+  let enabled = true;
+
+  function applyCss() {
+    if (!enabled) { if (styleEl) styleEl.remove(); return; }
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'kantlos-nilex';
+      styleEl.textContent = CSS;
+    }
+    if (!styleEl.isConnected) (document.head || document.documentElement).append(styleEl);
+  }
+
+  // Sakslister (Kendo-grid): én tabell med <colgroup> som følger de synlige kolonnene.
+  const EMNE = /^(emne|tittel|subject)$/i;
+  const MAX_COL = 200;
+  const MIN_EMNE = 260;
+  const original = new WeakMap();
+
+  function fitGrid(table) {
+    const grid = table.closest('.k-grid');
+    if (!grid || !grid.offsetWidth) return;
+    const cols = [...table.querySelectorAll(':scope > colgroup > col')];
+    const row = table.querySelector('thead tr:last-child');
+    if (!row || !cols.length) return;
+    const ths = [...row.children].filter((th) => th.style.display !== 'none');
+    if (ths.length !== cols.length) return;
+    const emneIdx = ths.findIndex((th) => EMNE.test(th.textContent.trim()));
+    if (emneIdx < 0) return;
+    const nth = [...row.children].indexOf(ths[emneIdx]) + 1;
+    const cls = 'kn-emne-' + nth;
+    if (!table.classList.contains(cls)) {
+      [...table.classList].filter((c) => c.startsWith('kn-emne-')).forEach((c) => table.classList.remove(c));
+      table.classList.add(cls);
+    }
+    if (!original.has(table)) original.set(table, { cols: cols.map((c) => c.style.width), table: table.style.width });
+    let others = 0;
+    cols.forEach((c, i) => {
+      if (i === emneIdx) return;
+      let w = parseFloat(c.style.width) || c.offsetWidth || 0;
+      if (w > MAX_COL) { w = MAX_COL; c.style.width = w + 'px'; }
+      others += w;
+    });
+    const avail = grid.clientWidth - 2;
+    const emne = Math.max(MIN_EMNE, avail - others);
+    const want = emne + 'px';
+    if (cols[emneIdx].style.width !== want) cols[emneIdx].style.width = want;
+    const total = (others + emne) + 'px';
+    if (table.style.width !== total) table.style.width = total;
+  }
+
+  function restoreGrids() {
+    document.querySelectorAll('.k-grid table').forEach((table) => {
+      const o = original.get(table);
+      if (!o) return;
+      const cols = [...table.querySelectorAll(':scope > colgroup > col')];
+      cols.forEach((c, i) => { if (o.cols[i] !== undefined) c.style.width = o.cols[i]; });
+      table.style.width = o.table;
+      [...table.classList].filter((c) => c.startsWith('kn-emne-')).forEach((c) => table.classList.remove(c));
+      original.delete(table);
+    });
+  }
+
+  let pending = false;
+  function schedule() {
+    if (pending || !enabled) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      applyCss();
+      document.querySelectorAll('.k-grid table').forEach(fitGrid);
+    });
+  }
+
+  function setEnabled(on) {
+    enabled = on;
+    if (on) schedule(); else { applyCss(); restoreGrids(); }
+  }
+
+  function start() {
+    applyCss();
+    new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  if (isTop) {
+    if (document.documentElement) start();
+    else {
+      const wait = new MutationObserver(() => {
+        if (document.documentElement) { wait.disconnect(); start(); }
+      });
+      wait.observe(document, { childList: true });
+    }
+    window.addEventListener('resize', schedule);
+    api.storage.local.get('nilexOff').then((r) => setEnabled(!(r && r.nilexOff)), () => {});
+    api.storage.onChanged.addListener((ch, area) => {
+      if (area === 'local' && ch.nilexOff) setEnabled(!ch.nilexOff.newValue);
+    });
+  }
 
   // Bare struktur: tagg, id, klasser, rolle, posisjon og størrelse. Aldri tekst eller verdier.
   function label(el) {
@@ -87,6 +216,7 @@
 
   if (isTop) {
     api.runtime.onMessage.addListener((msg, _sender, reply) => {
+      if (msg && msg.type === 'nilex:status') { reply({ enabled }); return; }
       if (!msg || msg.type !== 'nilex:dump') return;
       frameDumps.clear();
       document.querySelectorAll('iframe').forEach((f) => {
