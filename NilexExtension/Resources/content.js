@@ -9,7 +9,11 @@
   // Ekstra spesifisitet: Nilex' egne media queries bruker !important med samme vekt,
   // og lastes etter oss på iPhone.
   const T = 'html body .new-tab-item-toppanel.ticket.ticket';
+  const roleCss = (role, body) =>
+    Array.from({ length: 60 }, (_, i) => `table.kn-${role}-${i + 1} > tbody > tr > td:nth-child(${i + 1})`).join(',\n') + ` { ${body} }`;
+
   const CSS = `
+@media (min-width: 700px) {
 /* Saksvisning: skjul Artikler-panelet til høyre og den andre delelinjen */
 ${T} > .new-tab-item-rightpanel,
 ${T} > .k-splitbar ~ .k-splitbar { display: none !important; }
@@ -19,12 +23,6 @@ ${T} > .k-splitbar { left: 280px !important; }
 ${T} > .midcoontentnew { left: 283px !important; width: calc(100% - 283px) !important; }
 /* Nilex' egne media queries skyver midtpanelet 300px ut av syne mellom 768 og 900px */
 ${T} .new-tab-item-midpanel { margin: 0 !important; width: 100% !important; }
-/* Fanene i midten: fullt navn, sveip sideveis i stedet for avkuttet tekst */
-${T} .middel-tab-container { white-space: nowrap !important; overflow-x: auto !important; overflow-y: hidden !important; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-${T} .middel-tab-container::-webkit-scrollbar { display: none; }
-${T} .middel-tab-container > div { display: inline-block !important; width: auto !important; float: none !important; vertical-align: top; }
-${T} .middel-tab-container .toppantab { width: auto !important; min-width: 0 !important; max-width: none !important; float: none !important; display: inline-block !important; }
-${T} .middel-tab-container .toppantab span { overflow: visible !important; text-overflow: clip !important; }
 /* Sakshodet: knappene (status/skjema) brytes under i stedet for å havne utenfor */
 ${T} .form-container { flex: 1 1 auto !important; min-width: 0 !important; flex-wrap: wrap !important; }
 ${T} .form-inner { flex: 1 1 260px !important; min-width: 0 !important; }
@@ -34,9 +32,39 @@ ${T} .left-div-create-entity-control-div .deletesearch { width: calc(100% - 44px
 /* Bunnlinjen (hurtigsteg og status) går 50px for langt til høyre: hold den innenfor skjermen */
 ${T} .new-tab-item-bottompanel { margin-left: 0 !important; left: 50px !important; right: 0 !important; width: auto !important; box-sizing: border-box !important; padding-right: 8px !important; }
 ${T} .new-tab-item-bottompanel footer, ${T} .new-tab-item-bottompanel .pane.left { width: auto !important; max-width: 100% !important; }
+}
+
+/* Fanene i midten: fullt navn, sveip sideveis i stedet for avkuttet tekst */
+${T} .middel-tab-container { white-space: nowrap !important; overflow-x: auto !important; overflow-y: hidden !important; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+${T} .middel-tab-container::-webkit-scrollbar { display: none; }
+${T} .middel-tab-container > div { display: inline-block !important; width: auto !important; float: none !important; vertical-align: top; }
+${T} .middel-tab-container .toppantab { width: auto !important; min-width: 0 !important; max-width: none !important; float: none !important; display: inline-block !important; }
+${T} .middel-tab-container .toppantab span { overflow: visible !important; text-overflow: clip !important; }
+
 /* Sakslister: Emne brytes over flere linjer i stedet for å kuttes */
-${Array.from({ length: 60 }, (_, i) => `table.kn-emne-${i + 1} > tbody > tr > td:nth-child(${i + 1})`).join(',\n')} {
-  white-space: normal !important; text-overflow: clip !important; overflow: visible !important; word-break: break-word;
+${roleCss('emne', 'white-space: normal !important; text-overflow: clip !important; overflow: visible !important; word-break: break-word;')}
+
+@media (max-width: 699px) {
+/* Sammenbrettet: dashbordet under topplinjen og i full bredde, uten statusdiagram */
+html body #dashboardContainer { top: var(--kn-top, 71px) !important; left: 0 !important; right: 0 !important; width: auto !important; }
+html body #dashboardContainer .right-region-wrapper { left: 0 !important; right: 0 !important; width: auto !important; padding: 0 6px !important; box-sizing: border-box !important; }
+html body #dashboardContainer dashboard-status-chart { display: none !important; }
+html body #divStatisticsSummary { height: auto !important; }
+html body #yourDashboard, html body #yourDashboard > div, html body #yourDashboard .k-grid { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }
+
+/* Sakslister som kort: ID og status øverst, emne under, bruker nederst */
+html body table.kn-cards { display: block !important; width: 100% !important; table-layout: auto !important; }
+html body table.kn-cards > colgroup, html body table.kn-cards > thead { display: none !important; }
+html body table.kn-cards > tbody { display: block !important; width: 100% !important; }
+html body table.kn-cards > tbody > tr {
+  display: grid !important; grid-template-columns: 1fr auto; grid-template-areas: "id status" "emne emne" "bruker bruker";
+  column-gap: 8px; row-gap: 2px; padding: 10px 12px !important; border-bottom: 1px solid rgba(128,128,128,.25) !important; height: auto !important;
+}
+html body table.kn-cards > tbody > tr > td { display: none !important; }
+${roleCss('id', 'display: block !important; grid-area: id; padding: 0 !important; border: 0 !important; width: auto !important; font-size: 13px; opacity: .75;')}
+${roleCss('status', 'display: block !important; grid-area: status; padding: 0 !important; border: 0 !important; width: auto !important; justify-self: end;')}
+${roleCss('emne', 'display: block !important; grid-area: emne; padding: 2px 0 !important; border: 0 !important; width: auto !important; font-size: 16px; line-height: 1.3;')}
+${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !important; border: 0 !important; width: auto !important; font-size: 13px; opacity: .75;')}
 }
 `;
 
@@ -57,6 +85,9 @@ ${Array.from({ length: 60 }, (_, i) => `table.kn-emne-${i + 1} > tbody > tr > td
 
   // Sakslister (Kendo-grid): én tabell med <colgroup> som følger de synlige kolonnene.
   const EMNE = /^(emne|tittel|subject)$/i;
+  const ID = /^id$/i;
+  const STATUS = /^(status|fase \(status\))$/i;
+  const BRUKER = /^(bruker|sluttbruker|innmelder)$/i;
   const MAX_COL = 200;
   const MIN_EMNE = 260;
   const original = new WeakMap();
@@ -71,11 +102,20 @@ ${Array.from({ length: 60 }, (_, i) => `table.kn-emne-${i + 1} > tbody > tr > td
     if (ths.length !== cols.length) return;
     const emneIdx = ths.findIndex((th) => EMNE.test(th.textContent.trim()));
     if (emneIdx < 0) return;
-    const nth = [...row.children].indexOf(ths[emneIdx]) + 1;
-    const cls = 'kn-emne-' + nth;
-    if (!table.classList.contains(cls)) {
-      [...table.classList].filter((c) => c.startsWith('kn-emne-')).forEach((c) => table.classList.remove(c));
-      table.classList.add(cls);
+    const all = [...row.children];
+    const roles = { emne: emneIdx };
+    ths.forEach((th, i) => {
+      const t = th.textContent.trim();
+      if (ID.test(t)) roles.id = i;
+      else if (STATUS.test(t)) roles.status = i;
+      else if (BRUKER.test(t)) roles.bruker = i;
+    });
+    const classes = Object.entries(roles).map(([role, i]) => `kn-${role}-${all.indexOf(ths[i]) + 1}`);
+    classes.push('kn-cards');
+    const current = [...table.classList].filter((c) => c.startsWith('kn-'));
+    if (current.sort().join() !== [...classes].sort().join()) {
+      current.forEach((c) => table.classList.remove(c));
+      table.classList.add(...classes);
     }
     if (!original.has(table)) original.set(table, { cols: cols.map((c) => c.style.width), table: table.style.width });
     let others = 0;
@@ -100,7 +140,7 @@ ${Array.from({ length: 60 }, (_, i) => `table.kn-emne-${i + 1} > tbody > tr > td
       const cols = [...table.querySelectorAll(':scope > colgroup > col')];
       cols.forEach((c, i) => { if (o.cols[i] !== undefined) c.style.width = o.cols[i]; });
       table.style.width = o.table;
-      [...table.classList].filter((c) => c.startsWith('kn-emne-')).forEach((c) => table.classList.remove(c));
+      [...table.classList].filter((c) => c.startsWith('kn-')).forEach((c) => table.classList.remove(c));
       original.delete(table);
     });
   }
@@ -112,6 +152,11 @@ ${Array.from({ length: 60 }, (_, i) => `table.kn-emne-${i + 1} > tbody > tr > td
     requestAnimationFrame(() => {
       pending = false;
       applyCss();
+      const top = document.getElementById('top-pane');
+      if (top) {
+        const h = Math.round(top.getBoundingClientRect().height) + 1 + 'px';
+        if (document.documentElement.style.getPropertyValue('--kn-top') !== h) document.documentElement.style.setProperty('--kn-top', h);
+      }
       document.querySelectorAll('.k-grid table').forEach(fitGrid);
     });
   }
