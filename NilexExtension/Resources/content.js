@@ -64,6 +64,8 @@ html body table.kn-cards > tbody > tr {
   column-gap: 8px; row-gap: 2px; padding: 10px 12px !important; border-bottom: 1px solid rgba(128,128,128,.25) !important; height: auto !important;
 }
 html body table.kn-cards > tbody > tr > td { display: none !important; }
+html body table.kn-cards td, html body table.kn-cards td:focus, html body table.kn-cards .k-state-focused { outline: none !important; box-shadow: none !important; }
+html body table.kn-cards > tbody { touch-action: pan-y !important; }
 ${roleCss('id', 'display: block !important; grid-area: id; padding: 0 !important; border: 0 !important; width: auto !important; font-size: 13px; opacity: .75;')}
 ${roleCss('status', 'display: block !important; grid-area: status; padding: 0 !important; border: 0 !important; width: auto !important; justify-self: end;')}
 ${roleCss('emne', 'display: block !important; grid-area: emne; padding: 2px 0 !important; border: 0 !important; width: auto !important; font-size: 16px; line-height: 1.3;')}
@@ -169,7 +171,46 @@ ${roleCss('bruker', 'display: block !important; grid-area: bruker; padding: 0 !i
     if (on) schedule(); else { applyCss(); restoreGrids(); }
   }
 
+  // Kendo-griden fanger berøring for markering (touch/pointer) og stopper vanlig scrolling.
+  // I kortvisningen lar vi Kendo bare se rene trykk: bevegelse sendes ikke videre,
+  // og et fingerløft etter scrolling stoppes så det ikke blir tolket som et trykk.
+  function guardGridTouch() {
+    let active = false;
+    let moved = false;
+    let x0 = 0;
+    let y0 = 0;
+    const inCards = (t) => enabled && window.innerWidth < 700 && t && t.closest && t.closest('table.kn-cards > tbody');
+    const pos = (e) => (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
+    const down = (e) => {
+      if (e.pointerType && e.pointerType !== 'touch') return;
+      active = !!inCards(e.target);
+      moved = false;
+      const p = pos(e);
+      x0 = p.clientX; y0 = p.clientY;
+    };
+    const move = (e) => {
+      if (!active || (e.pointerType && e.pointerType !== 'touch')) return;
+      const p = pos(e);
+      if (Math.abs(p.clientX - x0) > 8 || Math.abs(p.clientY - y0) > 8) moved = true;
+      e.stopPropagation();
+    };
+    const up = (e) => {
+      if (!active || (e.pointerType && e.pointerType !== 'touch')) return;
+      if (moved) e.stopPropagation();
+    };
+    const opt = { capture: true, passive: true };
+    window.addEventListener('touchstart', down, opt);
+    window.addEventListener('pointerdown', down, opt);
+    window.addEventListener('touchmove', move, opt);
+    window.addEventListener('pointermove', move, opt);
+    window.addEventListener('touchend', up, opt);
+    window.addEventListener('pointerup', up, opt);
+    window.addEventListener('touchcancel', () => { active = false; }, opt);
+    window.addEventListener('pointercancel', () => { active = false; }, opt);
+  }
+
   function start() {
+    guardGridTouch();
     applyCss();
     new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
     schedule();
